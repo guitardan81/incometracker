@@ -177,7 +177,7 @@
   <!-- Checkboxes have no "name", so they are NOT sent to the Google Form -->
   <div class="optbox">
     <label class="chk"><input type="checkbox" id="sentHome"> Sent home with pay</label>
-    <label class="chk"><input type="checkbox" id="canceled"> Load canceled before leaving home, paid out</label>
+    <label class="chk"><input type="checkbox" id="canceled"> Load canceled before leaving home</label>
   </div>
 
   <fieldset id="fsDH1">
@@ -238,7 +238,7 @@
   var notes = form.querySelector('[data-key="routeNotes"]');
 
   var NOTE_SENT = 'No loads, sent home with pay.';
-  var NOTE_CANCEL = 'Load canceled before leaving home.';
+  var NOTE_CANCEL = 'Load canceled before leaving home. Paid';
 
   function f(key) { return form.querySelector('[data-key="' + key + '"]'); }
 
