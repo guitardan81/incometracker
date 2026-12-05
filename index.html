@@ -1,3 +1,4 @@
+html
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -74,10 +75,36 @@
     background-color:#fffdf5;
   }
 
+  input:disabled {
+    background-color:#e4e4e7;
+    color:#a1a1a6;
+    border-color:#d4d4d8;
+  }
+
   textarea { resize:vertical; min-height:70px; line-height:1.4; }
 
   .row2 { display:flex; gap:10px; }
   .row2 > div { flex:1; }
+
+  .optbox {
+    background:#f7f7f9;
+    border:1px solid #e2e2e6;
+    border-radius:10px;
+    padding:4px 12px 10px;
+    margin-bottom:16px;
+  }
+  .optbox label.chk {
+    display:flex;
+    align-items:center;
+    gap:10px;
+    font-size:15px;
+    font-weight:600;
+    margin-top:10px;
+    color:#1c1c1e;
+  }
+  .optbox input[type="checkbox"] {
+    width:22px; height:22px; margin:0; flex-shrink:0;
+  }
 
   button {
     width:100%;
@@ -148,7 +175,13 @@
     <div><label>Pkgs</label><input type="number" step="1" name="entry.1903817418" data-key="pkgs"></div>
   </div>
 
-  <fieldset>
+  <!-- Checkboxes have no "name", so they are NOT sent to the Google Form -->
+  <div class="optbox">
+    <label class="chk"><input type="checkbox" id="sentHome"> Sent home with pay</label>
+    <label class="chk"><input type="checkbox" id="canceled"> Load canceled before leaving home</label>
+  </div>
+
+  <fieldset id="fsDH1">
     <legend>1. Deadhead (Home to Work)</legend>
     <div class="row2">
       <div><label>Mileage Start</label><input type="number" step="0.1" name="entry.840385059" data-key="dh1MileStart"></div>
@@ -160,7 +193,7 @@
     </div>
   </fieldset>
 
-  <fieldset>
+  <fieldset id="fsLoad">
     <legend>2. Load (Paid Route)</legend>
     <div class="row2">
       <div><label>Mileage Start</label><input type="number" step="0.1" name="entry.689769641" data-key="loadMileStart"></div>
@@ -172,7 +205,7 @@
     </div>
   </fieldset>
 
-  <fieldset>
+  <fieldset id="fsDH2">
     <legend>3. Deadhead (End of Route to Home)</legend>
     <div class="row2">
       <div><label>Mileage Start</label><input type="number" step="0.1" name="entry.32544278" data-key="dh2MileStart"></div>
@@ -199,12 +232,57 @@
   var form = document.getElementById('flexForm');
   var saveBtn = document.getElementById('saveBtn');
   var inputs = form.querySelectorAll('[data-key]');
-  var awaitingSubmit = false; // only true right after the user actually clicks Save
+  var awaitingSubmit = false;
+
+  var sentHome = document.getElementById('sentHome');
+  var canceled = document.getElementById('canceled');
+  var notes = form.querySelector('[data-key="routeNotes"]');
+
+  var NOTE_SENT = 'No loads, sent home with pay.';
+  var NOTE_CANCEL = 'Load canceled before leaving home.';
+
+  function f(key) { return form.querySelector('[data-key="' + key + '"]'); }
+
+  var loadKeys = ['loadMileStart','loadTimeStart','loadMileEnd','loadTimeEnd'];
+  var allTripKeys = ['dh1MileStart','dh1TimeStart','dh1MileEnd','dh1TimeEnd']
+    .concat(loadKeys)
+    .concat(['dh2MileStart','dh2TimeStart','dh2MileEnd','dh2TimeEnd']);
 
   function saveDraft() {
     var draft = {};
     inputs.forEach(function(i) { draft[i.dataset.key] = i.value; });
+    draft._sentHome = sentHome.checked;
+    draft._canceled = canceled.checked;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(draft));
+  }
+
+  // Add or remove an auto-note line in Route Notes without touching other text
+  function setNote(text, on) {
+    var lines = notes.value.split('\n').filter(function(l) { return l.trim() !== text; });
+    if (on) lines.push(text);
+    notes.value = lines.filter(function(l, idx) {
+      return l.trim() !== '' || idx < lines.length - 1 ? true : false;
+    }).join('\n').replace(/^\n+/, '').replace(/\n+$/, '');
+  }
+
+  function setDisabled(keys, off, clear) {
+    keys.forEach(function(k) {
+      var el = f(k);
+      el.disabled = off;
+      if (off && clear) el.value = '';
+    });
+  }
+
+  // Disabled fields are not submitted, so they save as blank in the sheet
+  function applyState(clearValues) {
+    setDisabled(allTripKeys, false, false);
+    if (canceled.checked) {
+      setDisabled(allTripKeys, true, clearValues);
+    } else if (sentHome.checked) {
+      setDisabled(loadKeys, true, clearValues);
+    }
+    setNote(NOTE_SENT, sentHome.checked);
+    setNote(NOTE_CANCEL, canceled.checked);
   }
 
   function loadDraft() {
@@ -216,36 +294,74 @@
       inputs.forEach(function(i) {
         if (draft[i.dataset.key]) { i.value = draft[i.dataset.key]; hasData = true; }
       });
+      if (draft._sentHome) { sentHome.checked = true; hasData = true; }
+      if (draft._canceled) { canceled.checked = true; hasData = true; }
+      applyState(false);
       if (hasData) document.getElementById('draftNote').style.display = 'block';
     } catch(e) {}
   }
 
   inputs.forEach(function(i) { i.addEventListener('input', saveDraft); });
 
+  // 1st: Deadhead Home to Work mileage end -> Load mileage start
+  f('dh1MileEnd').addEventListener('input', function() {
+    if (!f('loadMileStart').disabled) {
+      f('loadMileStart').value = this.value;
+      saveDraft();
+    }
+  });
+
+  // 2nd: Load mileage end + time end -> Deadhead (to home) mileage start + time start
+  f('loadMileEnd').addEventListener('input', function() {
+    if (!f('dh2MileStart').disabled) {
+      f('dh2MileStart').value = this.value;
+      saveDraft();
+    }
+  });
+  f('loadTimeEnd').addEventListener('input', function() {
+    if (!f('dh2TimeStart').disabled) {
+      f('dh2TimeStart').value = this.value;
+      saveDraft();
+    }
+  });
+
+  // 3rd: Sent home with pay
+  sentHome.addEventListener('change', function() {
+    if (this.checked) canceled.checked = false;
+    applyState(true);
+    saveDraft();
+  });
+
+  // 4th: Load canceled before leaving home
+  canceled.addEventListener('change', function() {
+    if (this.checked) sentHome.checked = false;
+    applyState(true);
+    saveDraft();
+  });
+
   document.getElementById('clearBtn').addEventListener('click', function() {
     if (confirm('Clear all entered fields and start a fresh trip?')) {
       localStorage.removeItem(STORAGE_KEY);
       form.reset();
+      applyState(false);
       document.getElementById('draftNote').style.display = 'none';
     }
   });
 
-  // Mark that a real submission is in flight, and lock the button so a
-  // second tap can't fire a duplicate entry while waiting on the response.
+  // Lock the button so a second tap can't fire a duplicate entry.
   form.addEventListener('submit', function() {
     awaitingSubmit = true;
     saveBtn.disabled = true;
     saveBtn.textContent = 'Saving...';
   });
 
-  // Only clear/confirm when the iframe load was actually caused by OUR
-  // submission -- ignores any incidental/blank load the iframe fires on
-  // its own when the page first opens.
+  // Only clear/confirm when the iframe load was caused by OUR submission.
   function handleIframeLoad() {
     if (!awaitingSubmit) return;
     awaitingSubmit = false;
     localStorage.removeItem(STORAGE_KEY);
     form.reset();
+    applyState(false);
     document.getElementById('draftNote').style.display = 'none';
     document.getElementById('status').style.display = 'block';
     saveBtn.disabled = false;
